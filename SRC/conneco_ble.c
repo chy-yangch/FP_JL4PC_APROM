@@ -295,6 +295,9 @@ static void ble_send_packet(enum conneco_cmd cmd)
 		tx_data[tx_len - 1] = 0x0A;
 	}
 
+	if(UART1->FSR&UART_FSR_FE_F_Msk)	// 在UART發送資料前必須確認UART狀態正常
+			UART1->CTL|=0x01;
+
 	PDMA_SetTransferCnt(ble.ctx->hw.pdma_tx_ch, PDMA_WIDTH_8, tx_len);
 	PDMA_Trigger(ble.ctx->hw.pdma_tx_ch);
 }
@@ -382,6 +385,10 @@ static void ble_parse_packet(enum conneco_cmd cmd)
 
 		memcpy(tx_data, rx_data, 18);
 		tx_data[19] = calc_cs_u8(tx_data, 19);
+
+		if(UART1->FSR&UART_FSR_FE_F_Msk)	// 在UART發送資料前必須確認UART狀態正常
+			UART1->CTL|=0x01;
+
 		PDMA_SetTransferCnt(ble.ctx->hw.pdma_tx_ch, PDMA_WIDTH_8, 20);
 		PDMA_Trigger(ble.ctx->hw.pdma_tx_ch);
 		break;
@@ -403,6 +410,10 @@ static void ble_parse_packet(enum conneco_cmd cmd)
 			ble.ctx->cb.get_log_data(addr, &tx_data[3]);
 			tx_data[19] = calc_cs_u8(tx_data, 19); /* cs w/ addr */
 		}
+
+		if(UART1->FSR&UART_FSR_FE_F_Msk)	// 在UART發送資料前必須確認UART狀態正常
+			UART1->CTL|=0x01;
+
 		PDMA_SetTransferCnt(ble.ctx->hw.pdma_tx_ch, PDMA_WIDTH_8, 20);
 		PDMA_Trigger(ble.ctx->hw.pdma_tx_ch);
 		break;
@@ -555,6 +566,16 @@ void ble_process(void)
 			}
 			break;
 		case BLE_STATE_PERIOD_SYNC:
+			
+//			if (gpio_read(&ble.ctx->hw.chy_gatt_active)) {
+//				ble.ctx->state = BLE_STATE_CONNECTED;
+//			} else if (ble.ticks_100ms >= 10) {
+//				ble_wakeup();
+//				ble_send_packet(CMD_HOST_SYNC);
+//				ble_sleep();
+//				ble.ticks_100ms = 0;
+//			}
+			
 			if (gpio_read(&ble.ctx->hw.chy_gatt_active)) {
 				ble.ctx->state = BLE_STATE_CONNECTED;
 			} else if (gpio_read(&ble.ctx->hw.ota_active)) {

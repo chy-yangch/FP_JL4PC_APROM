@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <math.h>
 #include "Nano1X2Series.h"
-#include "JL4RH.h"
+#include "main.h"
 #include "T_Dew_fix.h"
 #include "NTC503ET_3H87U30187_100C.C"
 #include "I2C_Command.C"
@@ -394,17 +394,17 @@ int32_t main(void)
 	while (1) {
 		ble_process();
 		if (!exit_lpm_meas && !StopDataLog_Flag) {
-			SHT40_init();
-			rh1 = read_Humi();
-			humidity();
+//			SHT40_init();
+//			rh1 = read_Humi();
+//			humidity();
 			Battery();
 		}
-		Dew_T = Dew_Point(T_disp, humdity_value);
-		wb = Web_Bulb(T_disp);
-		chk_cf();
-		Enthalpy = enthalpy_sub(Dry_bulb_Value, Wb_Value);
+//		Dew_T = Dew_Point(T_disp, humdity_value);
+//		wb = Web_Bulb(T_disp);
+//		chk_cf();
+//		Enthalpy = enthalpy_sub(Dry_bulb_Value, Wb_Value);
 		Log_Data();
-		power_off_status();
+		//power_off_status();
 
 		ad_read = 0;
 		while (!exit_lpm_meas && !StopDataLog_Flag) {
@@ -451,14 +451,17 @@ void Device_Init(void)
 		      CLK_APBCLK_TMR2_EN + CLK_APBCLK_ADC_EN +
 		      CLK_APBCLK_TMR3_EN + CLK_APBCLK_RTC_EN +
 		      CLK_APBCLK_WDT_EN + CLK_APBCLK_UART0_EN +
-		      CLK_APBCLK_UART1_EN + CLK_APBCLK_SPI1_EN;
+		      CLK_APBCLK_UART1_EN + CLK_APBCLK_SPI1_EN + CLK_APBCLK_PWM0_CH01_EN;
 	CLK->AHBCLK  |= CLK_AHBCLK_DMA_EN_Msk;
-	CLK->CLKDIV0 |= CLK_HCLK_CLK_DIVIDER(6) + CLK_ADC_CLK_DIVIDER(2);
+	CLK->CLKDIV0 |= CLK_HCLK_CLK_DIVIDER(6) + CLK_ADC_CLK_DIVIDER(4);
 	CLK->CLKDIV1 |= CLK_TMR0_CLK_DIVIDER(1);
 	CLK->CLKSEL1 &= ~(BIT14 + BIT10);
 	CLK->CLKSEL1 |= BIT12 + BIT8;
 	CLK->CLKSEL2 &= ~(BIT14 + BIT10);
 	CLK->CLKSEL2 |= BIT12 + BIT8;
+
+	CLK_EnableModuleClock(PWM0_CH01_MODULE);
+	CLK_SetModuleClock(PWM0_CH01_MODULE, CLK_CLKSEL1_PWM0_CH01_S_HCLK, 0);
 
 	SYS->Int_VREFCTL |= (SYS_VREFCTL_EXT_MODE_Msk | SYS_VREFCTL_SEL25_Msk |
 			     SYS_VREFCTL_REG_EN_Msk | SYS_VREFCTL_BGP_EN_Msk);
@@ -467,97 +470,122 @@ void Device_Init(void)
 
 	/* Init I/O Multi-function  */
 	/*
-	 * PA15 SPI1_SS0
-	 * PA14 SPI1_CLK
-	 * PA13 SPI1_MISO0
-	 * PA12 SPI1_MOSI0
-	 * PA11 ---
-	 * PA10 ---
-	 * PA9 ---
-	 * PA8 ---
-	 * PA7 ---
-	 * PA6 FCS
-	 * PA5 /TSL
-	 * PA4 NC
-	 * PA3 POWER KEY
-	 * PA2 BATT IN
-	 * PA1 NC
-	 * PA0 NC
+	 * PA15 SPI1_SS0						SPI1/OUT
+	 * PA14 SPI1_CLK						SPI1/OUT
+	 * PA13 SPI1_MISO0					SPI1/IN
+	 * PA12 SPI1_MOSI0					SPI1/OUT
+	 * PA11 ---							IO/OUT
+	 * PA10 ---							IO/OUT
+	 * PA9 ---								IO/OUT
+	 * PA8 ---								IO/OUT
+	 * PA7 ---								IO/OUT
+	 * PA6 FCS							IO/OUT
+	 * PA5 /TSL							IO/OUT
+	 * PA4 NC							IO/OUT
+	 * PA3 POWER KEY					IO/IN	must need pull-up
+	 * PA2 BATT 							ADC/IN
+	 * PA1 Q2859 IN						ADC/IN
+	 * PA0 KTYPE_V IN					ADC/IN
 	 */
 	PA->DOUT = 0x00000000;
-	SYS->PA_H_MFP = 0x66660000;
-	SYS->PA_L_MFP = 0x00000200;
-	PA->PMD = 0x55555505;
+	//SYS->PA_H_MFP = 0x66660000;
+	//SYS->PA_L_MFP = 0x00000200;
+	SYS->PA_H_MFP = SYS_PA_H_MFP_PA15_MFP_SPI1_SS0 | SYS_PA_H_MFP_PA14_MFP_SPI1_SCLK | SYS_PA_H_MFP_PA13_MFP_SPI1_MISO0 | SYS_PA_H_MFP_PA12_MFP_SPI1_MOSI0;
+	SYS->PA_L_MFP = SYS_PA_L_MFP_PA2_MFP_ADC_CH2 | SYS_PA_L_MFP_PA1_MFP_ADC_CH1;
+
+	//PA->PMD = 0x55555505;
+	PA->PMD =  0x55555400;
+
 	PA->OFFD = 0x00070000;
-	PA->PUEN = 0x00000048;
-	PA->DBEN = 0x00000000;
+
+	//PA->PUEN = 0x00000048;
+	PA->PUEN = 0x00000008;
+
+	PA->DBEN = 0x00000000;				// Power Key PULL UP
+	
+	TSL = 1;
+	FCS = 1;
 
 	/*
-	 * PB15 ----
-	 * PB14 TXD			O
-	 * PB13 RXD			I
-	 * PB12 ON_BYP			O
-	 * PB11 ----
-	 * PB10 ----
-	 * PB9 	----
-	 * PB8 	----
-	 * PB7 	----
-	 * PB6 	----
-	 * PB5 	----
-	 * PB4 	----
-	 * PB3 	----
-	 * PB2 	----
-	 * PB1 	----
-	 * PB0 	----
+	 * PB15 KEY(MODE)					IO/IN
+	 * PB14 TXD							UART0/OUT
+	 * PB13 RXD							UART0/IN
+	 * PB12 VB_EN						IO/OUT
+	 * PB11 ----							IO/OUT
+	 * PB10 ----							IO/OUT
+	 * PB9 	----							IO/OUT
+	 * PB8 	----							IO/OUT
+	 * PB7 	----							IO/OUT
+	 * PB6 	----							IO/OUT
+	 * PB5 	----							IO/OUT
+	 * PB4 	----							IO/OUT
+	 * PB3 	----							IO/OUT
+	 * PB2 	----							IO/OUT
+	 * PB1 	----							IO/OUT
+	 * PB0 	----							IO/OUT
 	 */
 	PB->DOUT = 0x00000000;
-	SYS->PB_H_MFP = 0x07700000;
-	PB->PMD =  0x51000000;
+
+	//SYS->PB_H_MFP = 0x07700000;
+	SYS->PB_H_MFP = SYS_PB_H_MFP_PB14_MFP_UART0_TX | SYS_PB_H_MFP_PB13_MFP_UART0_RX;
+
+	//PB->PMD =  0x51000000;
+	PB->PMD =  0x11000000;
+
 	PB->OFFD = 0x00000000;
 	PB->PUEN = 0x00000000;
 
-
 	/*
-	 * PC15 ----
-	 * PC14 APO					O
-	 * PC13 ----
-	 * PC12 ----
-	 * PC11 ----
-	 * PC10 ----
-	 * PC9 BLE_EN O
-	 * PC8 UART1_TXD BLE_RX USE O
-	 * PC7 UART1_RXD BLE_TX USE I
-	 * PC6 BLE_WAKE_UP O
-	 * PC5 BLE_CHY_GATT_ACTIVE I
-	 * PC4 BLE_OTA_ACTIVE I
-	 * PC3 BLE_NRST O
-	 * PC2 ADJ I
-	 * PC1 IO_SDA0 	HTU21D  use	IO
-	 * PC0 IO_SCL0 	HTU21D  use	IO
+	 * PC15 ----							IO/OUT
+	 * PC14 ----							IO/OUT
+	 * PC13 ----							IO/OUT
+	 * PC12 ----							IO/OUT
+	 * PC11 ----							IO/OUT
+	 * PC10 ----							IO/OUT
+	 * PC9 BLE_EN 						IO/OUT
+	 * PC8 BLE_RX						UART1/OUT
+	 * PC7 BLE_TX 						UART1/IN
+	 * PC6 BLE_WAKE_UP 					IO/OUT
+	 * PC5 BLE_CHY_GATT_ACTIVE 			IO/IN
+	 * PC4 BLE_OTA_ACTIVE 				IO/IN
+	 * PC3 BLE_NRST 						IO/OUT
+	 * PC2 ADJ 							IO/IN
+	 * PC1 LED_G1_EN						IO/OUT
+	 * PC0 BZ							PWM/OUT
 	 */
-	SYS->PC_H_MFP = 0x00000000;
-	SYS->PC_L_MFP = 0x00000000;
-	PC->PMD  = 0x55551015;
-	PC->OFFD = 0x00000000;
+
+
+
+	//SYS->PC_H_MFP = 0x00000000;
+	//SYS->PC_L_MFP = 0x00000000;
+	SYS->PC_H_MFP = SYS_PC_H_MFP_PC8_MFP_UART1_TX;
+	SYS->PC_L_MFP = SYS_PC_L_MFP_PC7_MFP_UART1_RX | SYS_PC_L_MFP_PC0_MFP_PWM0_CH0;
+
+	//PC->PMD  = 0x55551015;
+	PC->PMD = 0x55551045;
+
+	//PC->OFFD = 0x00000000;
+	PC->OFFD = 0x00010000;//??
+
 	PC->PUEN = 0x00000000;
 
 	/*
-	 * PD15 WR 	HT1621 LCD USE 	IO
-	 * PD14 CS 	HT1621 LCD USE	IO
-	 * PD13 No USE	IO
-	 * PD12 ----
-	 * PD11 ----
-	 * PD10 RED		O PWM
-	 * PD9 	GREEN	O	PWM
-	 * PD8 	DATA	HT1621 LCD USE	IO
-	 * PD7 	ADJ
-	 * PD6 	----
-	 * PD5 	----
-	 * PD4 	----
-	 * PD3 	----
-	 * PD2 	----
-	 * PD1 	----
-	 * PD0 	----
+	 * PD15 LED_R2_EN					IO/OUT
+	 * PD14 LED_G2_EN 					IO/OUT
+	 * PD13 LED_B2_EN					IO/OUT
+	 * PD12 ----							IO/OUT
+	 * PD11 ----							IO/OUT
+	 * PD10 LED_R1_EN					IO/OUT
+	 * PD9  LED_B1_EN					IO/OUT
+	 * PD8  NC							IO/OUT
+	 * PD7  NC							IO/OUT
+	 * PD6 	----							IO/OUT
+	 * PD5 	----							IO/OUT
+	 * PD4 	----							IO/OUT
+	 * PD3 	----							IO/OUT
+	 * PD2 	----							IO/OUT
+	 * PD1 	----							IO/OUT
+	 * PD0 	----							IO/OUT
 	 */
 	PD->DOUT = 0x00000000;
 	SYS->PD_H_MFP = 0x00000000;
@@ -571,11 +599,12 @@ void Device_Init(void)
 	 * PF4	ICE_CLK		(Prog)
 	 * PF3	NC				O
 	 * PF2	NC				O
-	 * PF1	NC				O
-	 * PF0	NC				O
+	 * PF1	X32_OUT
+	 * PF0	X32_IN
 	 */
 	PF->DOUT = 0x00000000;
-	SYS->PF_L_MFP = 0x00FF0020;
+	//SYS->PF_L_MFP = 0x00FF0020;
+	SYS->PF_L_MFP = SYS_PF_L_MFP_PF5_MFP_ICE_DAT | SYS_PF_L_MFP_PF4_MFP_ICE_CLK | SYS_PF_L_MFP_PF1_MFP_X32_OUT | SYS_PF_L_MFP_PF0_MFP_X32_IN;
 	PF->PMD   = 0XFFFFF055;
 	PF->OFFD = 0x00000000;
 	PF->PUEN = 0x00000000;
@@ -589,7 +618,7 @@ void Device_Init(void)
 	/* Wait ready */
 	SpiFlash_WaitReady();
 
-	APO_ON = 0; 		//Enable VCC power
+	VB_EN = 1; 		//Enable VCC power
 
 	/* 10/sec */
 	TIMER0->PRECNT = 0x00000000;
@@ -650,6 +679,14 @@ void Device_Init(void)
 	CLK_SysTickDelay(500);			//max=2^24/MLK 1M =>16777216/1000000=16777216 us
 
 	SystemCoreClockUpdate();
+	
+	LED_B1_EN = 1;
+	LED_R1_EN = 1;
+	LED_G1_EN = 1;
+	
+	LED_B2_EN = 1;
+	LED_R2_EN = 1;
+	LED_G2_EN = 1;	
 }
 
 void ClearFlag(void)
@@ -675,15 +712,15 @@ void ClearFlag(void)
 
 	ad_cont = 0;
 	ad_read = 0;
-	RLED = 0;
-	BLED = 0;
+	LED_R1_EN = 0;
+	LED_B1_EN = 0;
 
 
 
 	if (!Record_mode) {
 		TIMER2->CTL    &= ~TIMER_CTL_WAKE_EN_Msk ;
 		TIMER3->CTL    &= ~TIMER_CTL_WAKE_EN_Msk ;
-		GLED = 0;
+		LED_G1_EN = 0;
 		led_mode = 0;
 	}
 	if (StopDataLog_Flag) {
@@ -921,7 +958,7 @@ void Devie_Default(void)
 	ltemp_sw_flag = 0;
 
 	if (!Wake_Log_Flag)
-		GLED = 1;
+		LED_G1_EN = 1;
 
 	cali_sub();
 	SHT40_init();
@@ -929,7 +966,6 @@ void Devie_Default(void)
 
 	key_off = 0;
 	cf_flag = 0;
-	APO_ON = 0;
 	VB_EN = 1;
 
 	if (!Data_Log_Start_Flag && !Data_Log_reservation_Flag) {
@@ -943,7 +979,7 @@ void Devie_Default(void)
 			TIMER3->CMPR   = 8192 - 1;									////每秒 4次
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
-			GLED = 1;
+			LED_G1_EN = 1;
 		}
 	}
 }
@@ -972,11 +1008,11 @@ uint8_t SHT40_CRC_Check(uint8_t *data)
 	uint8_t  bit;
 	uint8_t  byteCtr;
 	uint16_t crc = 0xFF;
-	
-	for (byteCtr = 0; byteCtr < 2; byteCtr++) 
+
+	for (byteCtr = 0; byteCtr < 2; byteCtr++)
 	{
 		crc ^= (data[byteCtr]);
-		for (bit = 8; bit > 0; --bit)	
+		for (bit = 8; bit > 0; --bit)
 		{
 			if (crc & 0x80)
 				crc = (crc << 1) ^ 0x131;
@@ -984,7 +1020,7 @@ uint8_t SHT40_CRC_Check(uint8_t *data)
 				crc = (crc << 1);
 		}
 	}
-	
+
 	return (uint8_t)crc;
 }
 
@@ -1000,7 +1036,7 @@ int32_t read_Humi(void)
 	I2c_WriteByte(0x88);
 	I2c_WriteByte(0xFD);
 	CLK_SysTickDelay(10000); // 10ms SENSOR可動作
-	
+
 	I2c_StartCondition();
 	I2c_WriteByte(0x89);
 	CLK_SysTickDelay(1);
@@ -1014,8 +1050,8 @@ int32_t read_Humi(void)
 	checksum_RH = I2c_ReadByte();
 
 	I2c_StopCondition();
-	
-	if ((SHT40_CRC_Check(data_t) == checksum_T) && (SHT40_CRC_Check(data_rh) == checksum_RH) && (err == 0)) 
+
+	if ((SHT40_CRC_Check(data_t) == checksum_T) && (SHT40_CRC_Check(data_rh) == checksum_RH) && (err == 0))
 	{
 		rawValue = (data_rh[0] << 8) | data_rh[1];
 		SHT40_Humi = (((1250 * rawValue) / 65535)) - 60;
@@ -1023,8 +1059,8 @@ int32_t read_Humi(void)
 		SHT40_Temp_C = ((float)(175 * rawValue_T) / 65535 - 45) * 100;	/* 將16bit的值代入公式,計算出溫度值 (度C公式) ; ((float)(347 * rawValue_T) / 65535 - 49)*100(度F公式);*/
 		SHT40_Temp_F = ((float)(315 * rawValue_T) / 65535 - 49) * 100;
 
-	} 
-	else 
+	}
+	else
 	{
 		SHT40_reset();
 	}
@@ -1032,7 +1068,7 @@ int32_t read_Humi(void)
 	host_event.err.bit.i2c = err;
 
 	T_disp = SHT40_Temp_C;
-	
+
 	return  SHT40_Humi;
 }
 
@@ -1050,7 +1086,7 @@ void humidity(void)
 	*valueRH[3]=9.74491238E-1;
 	*/
 	if (cali_flag == 0) {
-		
+
 		if (rh1 >= valueRH[0])      {
 
 			rh1 = (int32_t)((float)rh1 - valueRH[0]);
@@ -1184,7 +1220,7 @@ void Battery(void)
 		batt_level = 1;
 		if (led_mode == 4) {
 			led_mode = 1;
-			RLED = 0;
+			LED_R1_EN = 0;
 		}
 	} else if (batt_vol < BATT_40 && batt_vol > BATT_20)
 		batt_level = 0;
@@ -1193,10 +1229,10 @@ void Battery(void)
 		batt_level = 0;
 		if (led_mode == 1 && apo_select == 0) {
 			led_mode = 4;
-			GLED = 0;
+			LED_G1_EN = 0;
 		} else if (led_mode == 5 && apo_select == 0)	{
 			led_mode = 4;
-			GLED = 0;
+			LED_G1_EN = 0;
 		}
 		key_5s_cont = 0;
 	}
@@ -1610,7 +1646,7 @@ void RestorePinSetting(void)
 	PC->DOUT = _OUT_Setting[2];
 	if (Data_Log_Start_Flag && Data_Log_reservation_Flag &&
 	    Record_mode == 1 && Log_interval_Sec >= Log_Apo_Sec)	{
-		if (GLED == 1)	{
+		if (LED_G1_EN == 1)	{
 			_OUT_Setting[3] |= BIT13;
 			PD->DOUT = _OUT_Setting[3];
 		} else
@@ -1929,7 +1965,7 @@ void EINT1_IRQHandler(void)
 				Data_Log_Start_Flag = 0;
 				Data_Log_reservation_Flag = 0;
 				Record_mode = 0;
-				GLED = 0;
+				LED_G1_EN = 0;
 				led_mode = 0;
 			}
 		} else {
@@ -1942,9 +1978,9 @@ void EINT1_IRQHandler(void)
 					TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 					led_count1 = 0;
 					led_count = 0;
-					RLED = 0;
-					BLED = 0;
-					GLED = 1;
+					LED_R1_EN = 0;
+					LED_B1_EN = 0;
+					LED_G1_EN = 1;
 				}
 
 				StopDataLog_Flag = 1;
@@ -2065,9 +2101,9 @@ static void trigger_apo_blink(void)
 		TIMER3->CTL |= TIMER_CTL_TMR_EN_Msk;
 	}
 	apo_select = 1;
-	GLED = 0;
-	RLED = 0;
-	BLED = 0;
+	LED_G1_EN = 0;
+	LED_R1_EN = 0;
+	LED_B1_EN = 0;
 	led_count = 0;
 }
 
@@ -2147,9 +2183,9 @@ void TMR2_IRQHandler(void)    // 1 int
 	case 1://Power On, Normal Mode
 		if (ble_ctx.state == BLE_STATE_CONNECTED ||
 		    ble_ctx.state == BLE_STATE_MODULE_OTA) {
-			BLED = 0;
-			GLED = 1;
-			RLED = 0;
+			LED_B1_EN = 0;
+			LED_G1_EN = 1;
+			LED_R1_EN = 0;
 			led_mode = 5;
 			break;
 		}
@@ -2163,16 +2199,16 @@ void TMR2_IRQHandler(void)    // 1 int
 			led_count1 = 0;
 			if (batt_led_flag == 0) {
 				if (cali_flag == 1) {
-					BLED = 1;
-					GLED = 0;
-					RLED = 0;
+					LED_B1_EN = 1;
+					LED_G1_EN = 0;
+					LED_R1_EN = 0;
 				} else {
-					BLED = 0;
-					GLED = 1;
-					RLED = 0;
+					LED_B1_EN = 0;
+					LED_G1_EN = 1;
+					LED_R1_EN = 0;
 				}
 			} else
-				RLED = 1;
+				LED_R1_EN = 1;
 			if (apo_select)
 				apo_select = 0;
 		}
@@ -2184,37 +2220,37 @@ void TMR2_IRQHandler(void)    // 1 int
 			TIMER2->CMPR   = 32768 - 1;
 			TIMER2->DR =  0;
 			NVIC_EnableIRQ(TMR2_IRQn);
-			RLED = 0;
+			LED_R1_EN = 0;
 			led_count1 = 0;
 			TIMER3->CMPR   = 8192 - 1;									////每秒 4次
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			if (batt_led_flag == 0)
-				GLED = 1;
+				LED_G1_EN = 1;
 			else
-				RLED = 1;
+				LED_R1_EN = 1;
 			led_mode = 1;
 		}
 		break;
 	case 3: //Enabled APO
 		led_count++;
 		if (led_count == 1)
-			RLED = 1;
+			LED_R1_EN = 1;
 
 		if (led_count >= 4) {
 			//NVIC_EnableIRQ(EINT1_IRQn);
 			TIMER2->CMPR   = 32768 - 1;
 			TIMER2->DR =  0;
 			NVIC_EnableIRQ(TMR2_IRQn);
-			RLED = 0;
+			LED_R1_EN = 0;
 			led_count1 = 0;
 			TIMER3->CMPR   = 8192 - 1;									////每秒 4次
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			if (batt_led_flag == 0)
-				GLED = 1;
+				LED_G1_EN = 1;
 			else
-				RLED = 1;
+				LED_R1_EN = 1;
 			led_mode = 1;
 		}
 		break;
@@ -2226,11 +2262,11 @@ void TMR2_IRQHandler(void)    // 1 int
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			RLED = 1;
+			LED_R1_EN = 1;
 		}
 		break;
 	case 5: //Awaiting Data Log Settings
-		GLED = 1;
+		LED_G1_EN = 1;
 		if (ble_ctx.state == BLE_STATE_PERIOD_SYNC) {
 			led_mode = 1;
 			if (sn_written) {
@@ -2247,9 +2283,9 @@ void TMR2_IRQHandler(void)    // 1 int
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			BLED = 1;
-			GLED = 0;
-			RLED = 0;
+			LED_B1_EN = 1;
+			LED_G1_EN = 0;
+			LED_R1_EN = 0;
 		}
 		break;
 	case 8://Logging Data
@@ -2260,9 +2296,9 @@ void TMR2_IRQHandler(void)    // 1 int
 			TIMER3->DR =  0;
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			BLED = 0;
-			GLED = 1;
-			RLED = 0;
+			LED_B1_EN = 0;
+			LED_G1_EN = 1;
+			LED_R1_EN = 0;
 		}
 		break;
 	case 10:
@@ -2270,7 +2306,7 @@ void TMR2_IRQHandler(void)    // 1 int
 		if (led_count >= 2) {
 			led_count = 0;
 			//led_mode=1;
-			GLED = 1;
+			LED_G1_EN = 1;
 		}
 		break;
 		//--------------
@@ -2288,27 +2324,24 @@ void TMR3_IRQHandler(void)
 			TIMER3->CTL    &= ~TIMER_CTL_TMR_EN_Msk;//NVIC_DisableIRQ(TMR3_IRQn);
 			led_count1 = 0;
 			if (batt_led_flag == 1)
-				RLED = 0;
+				LED_R1_EN = 0;
 
 			if (cali_flag == 1) {
-				GLED = 0;
-				BLED = 0;
-				RLED = 0;
+				LED_G1_EN = 0;
+				LED_B1_EN = 0;
+				LED_R1_EN = 0;
 			} else {
-				GLED = 0;
-				if (indicator == INDI_BLUE)
-					BLED = 1;
-				else
-					RLED = 1;
+				LED_G1_EN = 0;
+
 			}
 		}
 		break;
 	case 2:
 		led_count1++;
 		if (led_count1 & BIT0) {
-			RLED = 1;
+			LED_R1_EN = 1;
 		} else {
-			RLED = 0;
+			LED_R1_EN = 0;
 		}
 		break;
 	case 4:
@@ -2316,15 +2349,15 @@ void TMR3_IRQHandler(void)
 		if (led_count1 >= 1) {
 			TIMER3->CTL    &= ~TIMER_CTL_TMR_EN_Msk;//NVIC_DisableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			RLED = 0;
+			LED_R1_EN = 0;
 		}
 		break;
 	case 6:
 		led_count1++;
 		if (led_count1 & BIT0) {
-			GLED = 1;
+			LED_G1_EN = 1;
 		} else {
-			GLED = 0;
+			LED_G1_EN = 0;
 		}
 		break;
 	case 7:
@@ -2332,7 +2365,7 @@ void TMR3_IRQHandler(void)
 		if (led_count1 >= 1) {
 			TIMER3->CTL    &= ~TIMER_CTL_TMR_EN_Msk;//NVIC_DisableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			BLED = 0;
+			LED_B1_EN = 0;
 		}
 		break;
 	case 8:
@@ -2340,25 +2373,22 @@ void TMR3_IRQHandler(void)
 		if (led_count1 >= 1) {
 			TIMER3->CTL    &= ~TIMER_CTL_TMR_EN_Msk;//NVIC_DisableIRQ(TMR3_IRQn);
 			led_count1 = 0;
-			GLED = 0;
-			if (indicator == INDI_BLUE)
-				BLED = 1;
-			else
-				RLED = 1;
+			LED_G1_EN = 0;
+
 		}
 		break;
 	case 9:
 		led_count1++;
 		if (led_count1 & BIT0) {
-			GLED = 1;
-			RLED = 1;
+			LED_G1_EN = 1;
+			LED_R1_EN = 1;
 		} else {
-			GLED = 0;
-			RLED = 0;
+			LED_G1_EN = 0;
+			LED_R1_EN = 0;
 		}
 		break;
 	case 10:
-		GLED ^= 1;
+		LED_G1_EN ^= 1;
 
 		break;
 	}
@@ -2635,9 +2665,9 @@ void eep_wword(uint8_t addr, float data)
 void power_off_status(void)
 {
 	if (power_key.hold_lock_flag == 0) {
-	
+
 		if (power_key.key_hold_cnt >= 19) {
-		
+
 			if (led_mode != 10) {
 				led_mode = 10;
 				TIMER3->CMPR = 1638 - 1;
@@ -2645,9 +2675,9 @@ void power_off_status(void)
 				TIMER3->CTL |= TIMER_CTL_TMR_EN_Msk;
 				led_count1 = 0;
 				led_count = 0;
-				RLED = 0;
-				BLED = 0;
-				GLED = 1;
+				LED_R1_EN = 0;
+				LED_B1_EN = 0;
+				LED_G1_EN = 1;
 			}
 
 			StopDataLog_Flag = 1;
@@ -2676,9 +2706,9 @@ void power_off_status(void)
 		NVIC_DisableIRQ(TMR1_IRQn);
 		NVIC_DisableIRQ(TMR2_IRQn);
 		NVIC_DisableIRQ(TMR3_IRQn);
-		RLED = 0;
-		BLED = 0;
-		GLED = 0;
+		LED_R1_EN = 0;
+		LED_B1_EN = 0;
+		LED_G1_EN = 0;
 		VB_EN = 0;
 		Power_Off = 0;
 	}
@@ -2697,7 +2727,7 @@ void power_off_status(void)
 	int16_t data;
 	data = SpiFlash_NormalRead(mid);
 	SpiFlash_WaitReady();
-	
+
 	return data;
 }
 
@@ -2709,21 +2739,21 @@ uint32_t FindDataLogCount(void)
     uint16_t value = 0;
 
     while (low < high) {
-	    
+
 	SYS_UnlockReg();
 		WDT->CTL  |= WDT_CTL_WTR_Msk;
 	SYS_LockReg();
-	    
+
         mid = low + (high - low) / 2;
 
 	value = read_data(mid);
-	    
+
         if (value == 0xFFFF) {
-		
+
             high = mid;
-		
+
         } else {
-		
+
             low = mid + 1;
         }
     }

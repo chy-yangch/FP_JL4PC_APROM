@@ -16,18 +16,23 @@ extern "C"
 {
 #endif
 #define KEY_PWR		PA3
-#define PWR      	BIT0
 #define PWR_WAKE 	BIT3
-#define VB_EN	 	PB12
-#define APO_ON   	PC14
-#define ADJ1     	PC2
-#define GLED     	PD13
-#define RLED	 	PD10
-#define BLED     	PD9
-#define INDI_RED  	0
-#define INDI_BLUE 	1
+#define VB_EN	 		PB12
 
-#define BATT_100	416
+#define ADJ1     		PC2
+#define LED_G1_EN     	PC1
+#define LED_R1_EN	 	PD10
+#define LED_B1_EN     	PD9
+
+
+#define LED_G2_EN    	PC14
+#define LED_R2_EN	PD15
+#define LED_B2_EN     	PD13
+
+#define TSL	PA5
+#define FCS	PA6
+
+#define BATT_100		416
 #define BATT_80		392
 #define BATT_60		369
 #define BATT_40		345

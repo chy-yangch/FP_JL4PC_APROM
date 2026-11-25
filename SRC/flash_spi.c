@@ -59,7 +59,7 @@ void SpiFlash_ChipErase_logger(uint8_t sets)
 
 }
 
-
+__IO uint32_t view = 0;
 enum flash_error SpiFlash_ReadMidDid(void)
 {
 	uint8_t u8RxData[6], u8IDCnt = 0;
@@ -94,7 +94,7 @@ enum flash_error SpiFlash_ReadMidDid(void)
 		u8RxData[u8IDCnt ++] = SPI_READ_RX(SPI_FLASH_PORT);
 
 	uint16_t id = (u8RxData[4] << 8) | u8RxData[5];
-
+	view = id;
 	if (id != EXPECTED_ID)
 		return FLASH_ERR_DEVICE;
 	else
