@@ -566,26 +566,26 @@ void ble_process(void)
 			}
 			break;
 		case BLE_STATE_PERIOD_SYNC:
-			
-//			if (gpio_read(&ble.ctx->hw.chy_gatt_active)) {
-//				ble.ctx->state = BLE_STATE_CONNECTED;
-//			} else if (ble.ticks_100ms >= 10) {
-//				ble_wakeup();
-//				ble_send_packet(CMD_HOST_SYNC);
-//				ble_sleep();
-//				ble.ticks_100ms = 0;
-//			}
-			
+			//Test OTA
 			if (gpio_read(&ble.ctx->hw.chy_gatt_active)) {
 				ble.ctx->state = BLE_STATE_CONNECTED;
-			} else if (gpio_read(&ble.ctx->hw.ota_active)) {
-				ble.ctx->state = BLE_STATE_MODULE_OTA;
 			} else if (ble.ticks_100ms >= 10) {
 				ble_wakeup();
 				ble_send_packet(CMD_HOST_SYNC);
 				ble_sleep();
 				ble.ticks_100ms = 0;
 			}
+			
+//			if (gpio_read(&ble.ctx->hw.chy_gatt_active)) {
+//				ble.ctx->state = BLE_STATE_CONNECTED;
+//			} else if (gpio_read(&ble.ctx->hw.ota_active)) {
+//				ble.ctx->state = BLE_STATE_MODULE_OTA;
+//			} else if (ble.ticks_100ms >= 10) {
+//				ble_wakeup();
+//				ble_send_packet(CMD_HOST_SYNC);
+//				ble_sleep();
+//				ble.ticks_100ms = 0;
+//			}
 			break;
 		case BLE_STATE_CONNECTED:
 			if (!gpio_read(&ble.ctx->hw.chy_gatt_active)) {
