@@ -80,7 +80,6 @@ volatile uint32_t adc_adj;
 /*******************************************************************************
   BATT相關參數定義
 *******************************************************************************/
-void Battery(void);
 volatile uint8_t batt_led_flag = 0;
 volatile uint8_t batt_level = 0; //
 
@@ -273,8 +272,8 @@ volatile uint8_t StopDataLog_Flag = 0;
 
 void ReDevice_Init(void);
 
-void RestorePinSetting(void);
-void SavePinSetting(void);
+
+
 volatile uint32_t _OUT_Setting[6];
 volatile uint32_t _Pin_Setting[11];
 volatile uint32_t _PullUp_Setting[6];
@@ -303,7 +302,7 @@ volatile uint8_t ad_cont_set = 8;
 #define Batt_Life_Min 15660   // 261(H)*60(M)
 float battV = 0; //battery percentage use
 float RBattPercent = 0; //battery percentage use
-void Batt_Life(void);
+
 volatile uint16_t BattLifeM = 0;
 volatile uint8_t BattLifeLow_Flag = 0;	//當前電池可用時間低於LOG持續時間
 float Batt_Percentage(float);  //

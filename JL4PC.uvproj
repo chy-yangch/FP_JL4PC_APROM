@@ -439,11 +439,6 @@
           <GroupName>User</GroupName>
           <Files>
             <File>
-              <FileName>T_Dew_table.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\SRC\T_Dew_table.c</FilePath>
-            </File>
-            <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\SRC\main.c</FilePath>
