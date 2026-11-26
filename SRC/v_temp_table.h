@@ -11,7 +11,7 @@ extern "C"
 
 
 extern int32_t v_temp_fix(int32_t x);
-
+extern char ol_chk;
 
 #ifdef  __cplusplus
 }

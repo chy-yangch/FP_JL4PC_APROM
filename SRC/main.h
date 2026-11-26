@@ -130,6 +130,8 @@ extern volatile uint32_t _PullUp_Setting[6];
 extern volatile uint32_t _PMD_Setting[6];
 extern volatile uint32_t _OFFD_Setting[6];
 
+extern volatile uint32_t cali_value_st[15];
+
 int32_t Dew_Point(int32_t, int16_t);
 int32_t Web_Bulb(int32_t);  //void Dew2T(void)
 //volatile int32_t Dew_T1 = 0;

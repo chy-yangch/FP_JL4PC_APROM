@@ -514,6 +514,11 @@
               <FileType>1</FileType>
               <FilePath>.\SRC\v_temp_table.c</FilePath>
             </File>
+            <File>
+              <FileName>temp_k_type.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\SRC\temp_k_type.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

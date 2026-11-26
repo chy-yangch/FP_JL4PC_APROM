@@ -19,6 +19,8 @@
 #include "conneco_ble.h"
 #include "key_scan.h"
 #include "temp_ntc.h"
+#include "temp_k_type.h"
+#include "v_temp_table.h"
 
 /* 測試用的程式版本改為901,901版本用來測試DATALOG時的省電功能 */
 #define FirmwareVersion 1
@@ -83,7 +85,7 @@ volatile int8_t rxd_cont = 0;
 
 volatile float valueRH[7];
 
-volatile uint32_t cali_value_st[14];	//save ID專用
+volatile uint32_t cali_value_st[15];	//save ID專用
 
 volatile uint8_t Flash_write_flag = 0, Flash_read_flag = 0;
 volatile uint8_t Data_Log_Start_Flag = 0;
@@ -105,7 +107,7 @@ volatile uint8_t ad_read = 0;
 volatile uint8_t batt_led_flag = 0;
 volatile uint8_t batt_level = 0;
 
-volatile int8_t cali_flag = 0;
+
 volatile uint8_t key_st = 0, key_cont = 0, apo_select = 0;
 
 volatile uint8_t Set_default_Flag = 1;
@@ -162,6 +164,23 @@ volatile uint32_t reserved_ymd;//預約年月日
 
 volatile uint64_t APOcounter = 0;
 volatile int32_t value[2];
+
+
+/* battery percentage */
+#define Batt_Magnification 0.6818181818   // 300/440
+
+void Batt_Life(void);
+void Battery(void);
+float Batt_Percentage(float x);  //battery percentage use
+
+float battV=0;
+float RBattPercent=0;
+volatile uint8_t 	ble_mode_exit_flag=0,ble_mode_enter_flag=0; //DataLog  設 定完成時,清除Flash後離開 BLE設定模式 的旗標
+volatile uint16_t 	batt_vol=0;
+volatile uint8_t 	BattLifeLow_Flag = 0;	//當前電池可用時間低於LOG持續時間
+volatile float   Batt_Voltage = 0;
+volatile uint16_t 	BattLifeM=0;
+volatile uint16_t 	duration_min=0;//持續LOG的時間,以分為單位
 
 struct ble_context ble_ctx = {
 	.product = {
@@ -492,10 +511,10 @@ int32_t main(void)
 			
 			// mensures function
 			temp_ntc();
-//			temp_K();
-//			Battery();
+			temp_K();
+			Battery();
 		} else {
-//			Battery();		
+			Battery();		
 		}
 
 		Log_Data();
@@ -807,17 +826,9 @@ void ClearFlag(void)
 	apo_select = 0;
 
 	batt_led_flag = 0;
-//	key_off = 0;
-	cali_flag = 0;
 
 	BattPercent = 0;
-//	BattLifeM = 0;
-//	BattLifeLow_Flag = 0;
-
 	apo_select = 0;
-
-
-//	key_5s_cont = 0;
 
 	ad_cont = 0;
 	ad_read = 0;
@@ -1552,15 +1563,10 @@ void TMR2_IRQHandler(void)    // 1 int
 			TIMER3->CTL    |= TIMER_CTL_TMR_EN_Msk;//NVIC_EnableIRQ(TMR3_IRQn);
 			led_count1 = 0;
 			if (batt_led_flag == 0) {
-				if (cali_flag == 1) {
-					LED_B1_EN = 1;
-					LED_G1_EN = 0;
-					LED_R1_EN = 0;
-				} else {
-					LED_B1_EN = 0;
-					LED_G1_EN = 1;
-					LED_R1_EN = 0;
-				}
+
+				LED_B1_EN = 0;
+				LED_G1_EN = 1;
+				LED_R1_EN = 0;				
 			} else
 				LED_R1_EN = 1;
 			if (apo_select)
@@ -1679,15 +1685,8 @@ void TMR3_IRQHandler(void)
 			led_count1 = 0;
 			if (batt_led_flag == 1)
 				LED_R1_EN = 0;
-
-			if (cali_flag == 1) {
-				LED_G1_EN = 0;
-				LED_B1_EN = 0;
-				LED_R1_EN = 0;
-			} else {
-				LED_G1_EN = 0;
-
-			}
+			
+			LED_G1_EN = 0;
 		}
 		break;
 	case 2:
@@ -1756,31 +1755,16 @@ void UART0_IRQHandler(void)//UART1_IRQHandler
 			rxd_data[rxd_cont] = UART0->RBR;
 		//rxd_cont++;
 		//if((rxd_data[rxd_cont]==0x0a && rxd_data[rxd_cont-1]==0x0d)&& rxd_cont>=rxd_data[1]-1)
-		if ((rxd_data[rxd_cont - 1] == 'E') && cali_flag == 2) {
+		if (rxd_data[rxd_cont - 1] == 'E')  {
 			//uart_rxd_flag=1;
 			rxd_cont = 0;
-		} else if ((rxd_data[rxd_cont] == 0x0a && rxd_data[rxd_cont - 1] == 0x0d) &&
-			   cali_flag == 1) { //
-			rxd_cont = 0;
-		} else {
+		}  else {
 			rxd_cont++;
-			if (cali_flag == 1) {
-				if (rxd_data[0] != '%')
-					rxd_cont = 0;
-			}
-
-		}
-//
-		if (cali_flag == 1) {
-			if (rxd_cont >= 14) {
-				rxd_cont = 0;
-			}
-		} else {
-			if (rxd_cont >= 6) {
-				rxd_cont = 0;
-			}
 		}
 
+		if (rxd_cont >= 6) {
+			rxd_cont = 0;
+		}		
 	}
 
 }
@@ -2109,3 +2093,123 @@ int32_t adc_read(uint16_t x, uint16_t y, uint32_t start_ch)
 
 	return res_ad;
 }
+
+/*
+ *  	?????6V???????5V
+ *  	???????????, A3??????0.672V???Lowbattery,(1102 Counts)
+ *                      ??0.6V?,?????,?????????(983 Counts)
+ *  	(4.2 / 11) / (2.5 / 4095) = 1102, (6.6 / 11) / (2.5 / 4095) = 983
+ *	3		440
+ *	2.84		416			//2.86		419
+ *	2.68		392			//2.72		399
+ *	2.52		369			//2.58		377
+ *	2.36		345			//2.44		357
+ *	2.2		322    			//2.3		336
+
+*/
+void Battery(void)
+{
+//	if (RpModeFlag )
+//		batt_vol = adc_read(1, 1, ADC_CH_2_MASK) / 32;
+//	else
+//		batt_vol = adc_read(1, 1, ADC_CH_1_MASK) / 32;
+	
+	batt_vol = adc_read(1, 1, ADC_CH_1_MASK) / 32;	
+
+	Batt_Voltage = (((float)batt_vol * Batt_Magnification) * 10 + 0.5) /
+		       1000.0; //battery percentage use
+
+	if (batt_vol > BATT_100) {
+		batt_led_flag = 0;
+		batt_level = 4;
+		if (led_mode == 5)
+			__NOP();
+	} else if (batt_vol < BATT_100 && batt_vol > BATT_80) {
+		batt_led_flag = 0;
+		batt_level = 3;
+		if (led_mode == 5)
+			__NOP();
+	} else if (batt_vol < BATT_80 && batt_vol > BATT_60) {
+		batt_led_flag = 0;
+		batt_level = 2;
+		if (led_mode == 5)
+			__NOP();
+	} else if (batt_vol < BATT_60 && batt_vol > BATT_40) {
+		batt_led_flag = 0;
+		batt_level = 1;
+		if (led_mode != 9 && apo_select == 0) {
+			if (led_mode == 5)
+				__NOP();
+			else {
+				led_mode = 1;
+				LED_R1_EN = 0;
+			}
+		}
+	} else if (batt_vol < BATT_40 && batt_vol > BATT_20)
+		batt_level = 0;
+	else if (batt_vol <  BATT_20) {
+		batt_level = 0;
+		batt_led_flag = 1;
+		if (led_mode == 1 && apo_select == 0) {
+			led_mode = 4;
+			LED_G1_EN = 0;
+		} else if (led_mode == 9 && apo_select == 0) {
+			led_mode = 4;
+			LED_G1_EN = 0;
+		} else if (led_mode == 5 && apo_select == 0) {
+			led_mode = 4;
+			LED_G1_EN = 0;
+		}
+
+	}
+
+}
+
+
+
+float Batt_Percentage(float x)  //battery percentage use
+{
+	/*
+	* >= 2.9v               y = -253.1x2 + 1566x - 2320
+	* >=2.8      <2.9v      y = -172.61x2 + 1128.9x - 1729.4
+	* >=2.6      <2.8v      y = -287.87x2 + 1744.1x - 2548.3
+	* >=2.4      <2.6v      y = 318.56x2 - 1469.1x + 1706.9
+	* >=2.1      <2.4v      y = 58.138x2 - 211.89x + 189.45
+	*/
+	battV = x;
+	if (battV > 2.900)
+		RBattPercent = -253.1 * battV * battV + 1566 * battV - 2320;
+	else if (battV > 2.800)
+		RBattPercent = -172.61 * battV * battV + 1128.9 * battV - 1729.4;
+	else if (battV > 2.600)
+		RBattPercent = -287.87 * battV * battV + 1744.1 * battV - 2548.3;
+	else if (battV > 2.400)
+		RBattPercent = 318.56 * battV * battV - 1469.1 * battV + 1706.9;
+	else if (battV > 2.100)
+		RBattPercent = 58.138 * battV * battV - 211.89 * battV + 189.45;
+	else
+		RBattPercent = 0;
+
+	RBattPercent = RBattPercent + 0.5;
+	if (RBattPercent > 100)
+		RBattPercent = 100;
+	else if (RBattPercent < 0)
+		RBattPercent = 0;
+
+	return RBattPercent;
+
+}
+
+void Batt_Life(void)//battery percentage use
+{
+	if (ble_mode_enter_flag == 1)
+		BattPercent = (Batt_Percentage(Batt_Voltage)); //%計算
+
+	BattLifeM = (BattPercent * Batt_Life_Min) / 100;
+	if (BattLifeM > duration_min)
+		BattLifeLow_Flag = 0;
+	else
+		BattLifeLow_Flag = 1;
+
+}
+
