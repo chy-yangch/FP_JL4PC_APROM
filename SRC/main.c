@@ -24,6 +24,11 @@
 #define LOG_APO 1							// 	DATALOG 省電功能要設為 1 ; 不省電設為 0
 #define DL_data_count 5 /* = 5 for RH; = 8 for PR and PC */
 
+
+#define 	BEEP_HZ		2660
+#define	BEEP_DUTY	50
+
+
 static struct host_event host_event = {
 	.status = HOST_IDLE,
 	.err.raw = 0
@@ -38,8 +43,7 @@ static struct button_event button_pending = {
 	.ts_sec = 0
 };
 
-volatile uint8_t htemp_sw_flag = 0;
-volatile uint8_t ltemp_sw_flag = 0;
+
 
 volatile int32_t  ValueTemp = 0;
 
@@ -56,6 +60,9 @@ static void ble_handle_sn(enum ble_sn_status st, struct product_info *info);
 
 void power_off_status(void);
 static void trigger_apo_blink(void);
+
+void BEEP_PWM(void);
+__IO uint8_t beep_status = 0;
 
 struct ble_context ble_ctx = {
 	.product = {
@@ -393,7 +400,7 @@ int32_t main(void)
 		}
 
 		Log_Data();
-
+		BEEP_PWM();
 		ad_read = 0;
 		while (!exit_lpm_meas && !StopDataLog_Flag) {
 			CLK->PWRCTL |= (CLK_PWRCTL_PD_EN_Msk);
@@ -667,6 +674,10 @@ void Device_Init(void)
 	CLK_SysTickDelay(500);			//max=2^24/MLK 1M =>16777216/1000000=16777216 us
 
 	SystemCoreClockUpdate();
+
+	PWM_ConfigOutputChannel(PWM0, 0, BEEP_HZ, BEEP_DUTY);
+	PWM_Start(PWM0, PWM_CH_0_MASK);
+	NVIC_EnableIRQ(PWM0_IRQn);	
 	
 	LED_B1_EN = 1;
 	LED_R1_EN = 1;
@@ -940,8 +951,6 @@ void Devie_Default(void)
 	Power_Off = 0;
 	pkey_mode = 1;
 	key_5s_cont = 0;
-	htemp_sw_flag = 0;
-	ltemp_sw_flag = 0;
 
 	if (!Wake_Log_Flag)
 		LED_G1_EN = 1;
@@ -1933,3 +1942,11 @@ void New_Log_Data_Address_Calculate(void)
 }
 */
 
+
+void BEEP_PWM(void)
+{
+	if (beep_status)
+		PWM_EnableOutput(PWM0, PWM_CH_0_MASK);
+	else
+		PWM_DisableOutput(PWM0, PWM_CH_0_MASK);
+}
