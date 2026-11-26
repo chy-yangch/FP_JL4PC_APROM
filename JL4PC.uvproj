@@ -509,6 +509,11 @@
               <FileType>1</FileType>
               <FilePath>.\SRC\temp_ntc.c</FilePath>
             </File>
+            <File>
+              <FileName>v_temp_table.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\SRC\v_temp_table.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

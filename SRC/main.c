@@ -18,6 +18,7 @@
 #include "flash_spi.c"
 #include "conneco_ble.h"
 #include "key_scan.h"
+#include "temp_ntc.h"
 
 /* 測試用的程式版本改為901,901版本用來測試DATALOG時的省電功能 */
 #define FirmwareVersion 1
@@ -490,7 +491,7 @@ int32_t main(void)
 		if (!exit_lpm_meas && !StopDataLog_Flag) {
 			
 			// mensures function
-//			temp_ntc();
+			temp_ntc();
 //			temp_K();
 //			Battery();
 		} else {
