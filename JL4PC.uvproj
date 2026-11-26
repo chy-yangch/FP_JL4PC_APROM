@@ -504,6 +504,11 @@
               <FileType>1</FileType>
               <FilePath>.\SRC\key_scan.c</FilePath>
             </File>
+            <File>
+              <FileName>temp_ntc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\SRC\temp_ntc.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

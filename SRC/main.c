@@ -25,9 +25,8 @@
 #define DL_data_count 5 /* = 5 for RH; = 8 for PR and PC */
 
 
-#define 	BEEP_HZ		2660
-#define	BEEP_DUTY	50
-
+volatile uint8_t 	adc_dma = 0;
+volatile int32_t 	res_ad=0;
 
 static struct host_event host_event = {
 	.status = HOST_IDLE,
@@ -63,6 +62,105 @@ static void trigger_apo_blink(void);
 
 void BEEP_PWM(void);
 __IO uint8_t beep_status = 0;
+
+
+volatile uint32_t _OUT_Setting[6];
+volatile uint32_t _Pin_Setting[11];
+volatile uint32_t _PullUp_Setting[6];
+volatile uint32_t _PMD_Setting[6];
+volatile uint32_t _OFFD_Setting[6];
+
+volatile uint32_t adc_buf[ADC_BUF_COUNT];
+
+/*******************************************************************************
+  UART相關參數定義
+*******************************************************************************/
+volatile int8_t rxd_data[32] = {0};
+volatile int8_t txd_data[32] = {0};
+volatile int8_t txd_cont = 0;
+volatile int8_t rxd_cont = 0;
+
+volatile float valueRH[7];
+
+volatile uint32_t cali_value_st[14];	//save ID專用
+
+volatile uint8_t Flash_write_flag = 0, Flash_read_flag = 0;
+volatile uint8_t Data_Log_Start_Flag = 0;
+volatile uint8_t Data_Log_reservation_Flag = 0; //設定預設時間到,開始DATA LOG用的旗標,由RTC ALARM 動 作時設定
+volatile uint16_t DL_logged_data_array[16];
+volatile uint8_t Erase_flag = 0;
+volatile uint16_t Flash_value = 0;
+volatile uint32_t log_addr = 0, DL_times = 0, Log_times_count = 0;
+volatile uint8_t File_Inf0[20];//DATA LOG的檔頭資訊陣列 .
+volatile uint8_t File_Inf1[20];//DATA LOG的檔頭資訊陣列 .
+volatile uint8_t Download_Flag = 0;
+volatile uint8_t DataLogEnd_Flag = 0;
+volatile uint8_t Log_SET = 0; //Log_SET 用來記錄目前DATA LOG使用那個SET.
+
+volatile int16_t Dew_T_Value = 0, Wb_Value = 0, Dry_bulb_Value = 0;
+volatile uint8_t Power_Off = 0;
+volatile uint8_t apo_flag = 1, Apo_Exit_Flag = 0, pkey_mode = 0; 
+volatile uint8_t ad_read = 0;
+volatile uint8_t batt_led_flag = 0;
+volatile uint8_t batt_level = 0;
+
+volatile int8_t cali_flag = 0;
+volatile uint8_t key_st = 0, key_cont = 0, apo_select = 0;
+
+volatile uint8_t Set_default_Flag = 1;
+volatile uint8_t Record_mode = 0; //持續 DATA LOG的模式  0:ALL Function+D.L+Beacon ; 1:Only D.L
+volatile uint8_t Wake_Log_Flag = 0;
+volatile uint8_t Power_On_Flag = 0;
+volatile uint8_t File_Inf0_Flag = 1, File_Inf1_Flag = 1;
+
+void Data_Log_File0(void);
+void Data_Log_File1(void);
+
+uint16_t Address_Calculate(uint32_t);
+void Log_Data_Address_Calculate(void);
+volatile uint16_t DL_Calculate = 0;
+volatile uint8_t DL_Calculate_Exit = 0;
+volatile uint32_t Data_count = 0;
+volatile uint8_t StopDataLog_Flag = 0;
+
+float humi;
+
+volatile int16_t ad_cont = 0;
+volatile uint8_t ad_cont_set = 8;
+
+volatile uint8_t BattPercent = 0;
+volatile int32_t ntc_offset = 0;
+volatile uint8_t indicator;
+
+volatile int8_t led_count;
+volatile int8_t led_count1;
+volatile uint8_t led_mode;
+
+volatile int16_t humdity_value = 0; //,RH_value=0;
+volatile uint16_t Wake_up_cont = 0, Log_interval_Sec = 0; //logging間隔 (convert to second)
+volatile uint16_t Duration_Min = 0; //持續LOG的時間,以分為單位
+volatile uint32_t duration_cont = 0;	//用來計數,持續LOG時間的CONT
+
+volatile float Enthalpy = 0;
+volatile uint8_t Serial_Number[4] = {0x17, 0x04, 0x00, 0x02}; // yymmXXXX 產品出貨日期和產品編號 	(傳送資料為10進制,以16進制表示
+volatile uint32_t adc_adj;
+
+volatile uint8_t day_time[6] = {0, 0, 0, 1, 1, 16} ;; //設定RTC的時間，格式需為BCD碼
+volatile uint32_t hms;
+volatile uint32_t ymd;
+volatile uint8_t RTC_data[6] = {0};//放置讀取出RTC時間暫存器
+volatile uint8_t  Present_time[6] = {0, 0, 0, 20, 3, 17} ; //現在的時間
+volatile uint8_t Start_time[6] = {0, 0, 0, 20, 3, 17} ; //預約的時間
+volatile uint32_t calendar_Y_M_D; //= 0;
+volatile uint32_t time_H_M_S; //= 0;
+volatile uint32_t reservation_Y_M_D; //= 0;
+volatile uint32_t reservation_H_M_S; //= 0;
+
+volatile uint32_t reserved_hms;//預約時分秒
+volatile uint32_t reserved_ymd;//預約年月日
+
+volatile uint64_t APOcounter = 0;
+volatile int32_t value[2];
 
 struct ble_context ble_ctx = {
 	.product = {
@@ -641,20 +739,31 @@ void Device_Init(void)
 	TIMER3->IER |= TIMER_IER_TMR_IE_Msk;
 	NVIC_EnableIRQ(TMR3_IRQn);
 
+//	ADC->CR = (ADC->CR & ~ADC_CR_DIFF_Msk) | ADC_INPUT_MODE_SINGLE_END;
+//	ADC->CR |= (ADC_CR_ADMD_Msk + ADC_RESSEL_12_BIT + ADC_REFSEL_INT_VREF);
+//	ADC->SMPLCNT0 = 0xbbbbbbbb;
+//	ADC->CHEN |= ADC_CH_2_MASK;
+//	ADC_POWER_ON(adc);
+//	ADC->CR |= ADC_CR_PTEN_Msk;
+
+//	PDMA_Init();
+//	PA->IMD = 0x00000000;
+////	PA->IER |= 0x00080000;
+////	PA->DBEN = 0x00000008;
+////	NVIC_EnableIRQ(EINT1_IRQn);
+
+	//JL3PC ADC Setting
 	ADC->CR = (ADC->CR & ~ADC_CR_DIFF_Msk) | ADC_INPUT_MODE_SINGLE_END;
 	ADC->CR |= (ADC_CR_ADMD_Msk + ADC_RESSEL_12_BIT + ADC_REFSEL_INT_VREF);
-	ADC->SMPLCNT0 = 0xbbbbbbbb;
-	ADC->CHEN |= ADC_CH_2_MASK;
+	/* ADC 速度調整 0xBBBBBAAA */
+	ADC->SMPLCNT0 = 0x88888888;
+	/* 預設先讀取A1(K-2859) */
+	ADC->CHEN |= ADC_CH_1_MASK;
 	ADC_POWER_ON(adc);
 	ADC->CR |= ADC_CR_PTEN_Msk;
 
 	PDMA_Init();
-	PA->IMD = 0x00000000;
-//	PA->IER |= 0x00080000;
-//	PA->DBEN = 0x00000008;
-//	NVIC_EnableIRQ(EINT1_IRQn);
-
-
+	
 	/* Baud rate: 19200, 8, N, 1 */
 	UART0->BAUD = (UART_BAUD_MODE0 | UART_BAUD_MODE0_DIVIDER(12000000,
 			19200));
@@ -697,17 +806,17 @@ void ClearFlag(void)
 	apo_select = 0;
 
 	batt_led_flag = 0;
-	key_off = 0;
+//	key_off = 0;
 	cali_flag = 0;
 
 	BattPercent = 0;
-	BattLifeM = 0;
-	BattLifeLow_Flag = 0;
+//	BattLifeM = 0;
+//	BattLifeLow_Flag = 0;
 
 	apo_select = 0;
 
 
-	key_5s_cont = 0;
+//	key_5s_cont = 0;
 
 	ad_cont = 0;
 	ad_read = 0;
@@ -950,15 +1059,14 @@ void Devie_Default(void)
 	StopDataLog_Flag = 0;
 	Power_Off = 0;
 	pkey_mode = 1;
-	key_5s_cont = 0;
+//	key_5s_cont = 0;
 
 	if (!Wake_Log_Flag)
 		LED_G1_EN = 1;
 
 	CLK_SysTickDelay(100);
 
-	key_off = 0;
-	cf_flag = 0;
+//	key_off = 0;
 	VB_EN = 1;
 
 	if (!Data_Log_Start_Flag && !Data_Log_reservation_Flag) {
@@ -1241,14 +1349,23 @@ void PDMA_Init(void)
 void PDMA_IRQHandler(void)
 {
 
-	uint32_t status = PDMA_GET_INT_STATUS();
+//	uint32_t status = PDMA_GET_INT_STATUS();
 
-	if (status == 2) {
-		adc_dma = status;
+//	if (status == 2) {
+//		adc_dma = status;
+//		PDMA_CLR_CH_INT_FLAG(1, PDMA_ISR_TD_IS_Msk);
+//	}
+//	
+//	ble_pdma_handler(status);
+	
+
+	adc_dma = PDMA_GET_INT_STATUS();
+	if (adc_dma == 2) {
 		PDMA_CLR_CH_INT_FLAG(1, PDMA_ISR_TD_IS_Msk);
-	}
-	ble_pdma_handler(status);
+	}	
 
+	ble_pdma_handler(adc_dma);	
+	
 }
 
 void RTC_IRQHandler(void)
@@ -1949,4 +2066,45 @@ void BEEP_PWM(void)
 		PWM_EnableOutput(PWM0, PWM_CH_0_MASK);
 	else
 		PWM_DisableOutput(PWM0, PWM_CH_0_MASK);
+}
+
+int32_t adc_read(uint16_t x, uint16_t y, uint32_t start_ch)
+{
+	uint16_t i = 0, j;
+	int32_t res = 0;
+	int32_t a;
+
+	ADC_START_CONV(adc);
+	CLK_SysTickDelay(50);
+	PDMA_Trigger(PDMA_CH);
+
+	if (cali_flag >= 1) {
+		a = 0;
+	} else {
+		a = adc_adj - (uint32_t)ADC->CALWORD;
+		if ((a >= 4) || (a <= -4))
+			a = 0;
+	}
+
+	while (i != x) {
+		if (adc_dma == 2) {
+			if (i == 0) {
+				for (j = 1; j < 32; j++)
+					res = res + (adc_buf[j] & 0X00000fff) + a;
+				res = res + (adc_buf[31] & 0X00000fff) + a;
+			} else {
+				for (j = 0; j < 32; j++)
+					res = res + (adc_buf[j] & 0X00000fff) + a;
+			}
+			i++;
+			adc_dma = 0;
+			PDMA_Trigger(PDMA_CH);
+		}
+	}
+	ADC_STOP_CONV(adc);
+	ADC->CHEN = 0;
+	ADC->CHEN |= start_ch;
+	res_ad = res / y;
+
+	return res_ad;
 }
