@@ -43,6 +43,8 @@ extern "C"
 #define BEEP_HZ		2660
 #define BEEP_DUTY	50
 
+#define MCU_DATA_FLASH_ADDR	0x7E00
+
 struct saved_info {
 	uint8_t sn[4];
 	uint8_t cal_date[4];
@@ -88,6 +90,7 @@ extern volatile int8_t rxd_data[32];
 extern volatile int8_t txd_data[32];
 extern volatile int8_t txd_cont;
 extern volatile int8_t rxd_cont;
+extern volatile int8_t uart0_rxd_flag;
 
 #define SAMPLE_CNT 32
 static uint8_t volatile cap_index;
@@ -131,6 +134,7 @@ extern volatile uint32_t _PMD_Setting[6];
 extern volatile uint32_t _OFFD_Setting[6];
 
 extern volatile uint32_t cali_value_st[15];
+extern __IO uint8_t data_flash_reg[128][4];
 
 int32_t Dew_Point(int32_t, int16_t);
 int32_t Web_Bulb(int32_t);  //void Dew2T(void)
@@ -147,6 +151,20 @@ void read_fmc1(uint8_t x, uint8_t y, uint32_t addr);		//x=1 y=1 read s/n cali da
 
 float Batt_Percentage(float); 
 
+extern void internal_data_flash(uint8_t *internal_data_ram, uint32_t buffer_size,uint8_t item_index, uint32_t *data);
+extern __IO uint8_t internal_data_flash_ram[128] [4];
+
+enum internal_data_flash_id {
+	MCU_ID_SN,
+	MCU_ID_CAL_DATE,
+	MCU_ID_HW_VER,
+	MCU_ID_K_CAL_0,
+	MCU_ID_K_CAL_1,
+	MCU_ID_K_CAL_2,
+	MCU_ID_K_CAL_3,
+	MCU_ID_K_CAL_4,
+	MCU_ID_K_CAL_5,
+};
 
 //------------------------------------------------------
 

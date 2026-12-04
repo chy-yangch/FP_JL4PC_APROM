@@ -27,6 +27,7 @@
 #define LOG_APO 1							// 	DATALOG 省電功能要設為 1 ; 不省電設為 0
 #define DL_data_count 5 /* = 5 for RH; = 8 for PR and PC */
 
+__IO uint8_t internal_data_flash_ram[128] [4] = {0};
 
 volatile uint8_t 	adc_dma = 0;
 volatile int32_t 	res_ad=0;
@@ -76,12 +77,14 @@ volatile uint32_t _OFFD_Setting[6];
 volatile uint32_t adc_buf[ADC_BUF_COUNT];
 
 /*******************************************************************************
-  UART相關參數定義
+  UART0 相關參數定義廠內校正使用
 *******************************************************************************/
+#define UART0_CMD_MAX	10
 volatile int8_t rxd_data[32] = {0};
 volatile int8_t txd_data[32] = {0};
 volatile int8_t txd_cont = 0;
 volatile int8_t rxd_cont = 0;
+volatile int8_t uart0_rxd_flag = 0;
 
 volatile float valueRH[7];
 
@@ -102,7 +105,7 @@ volatile uint8_t Log_SET = 0; //Log_SET 用來記錄目前DATA LOG使用那個SET.
 
 volatile int16_t Dew_T_Value = 0, Wb_Value = 0, Dry_bulb_Value = 0;
 volatile uint8_t Power_Off = 0;
-volatile uint8_t apo_flag = 1, Apo_Exit_Flag = 0, pkey_mode = 0; 
+volatile uint8_t apo_flag = 1, Apo_Exit_Flag = 0, pkey_mode = 0;
 volatile uint8_t ad_read = 0;
 volatile uint8_t batt_led_flag = 0;
 volatile uint8_t batt_level = 0;
@@ -163,7 +166,7 @@ volatile uint32_t reserved_hms;//預約時分秒
 volatile uint32_t reserved_ymd;//預約年月日
 
 volatile uint64_t APOcounter = 0;
-volatile int32_t value[2];
+//volatile int32_t value[2];
 
 
 /* battery percentage */
@@ -181,6 +184,8 @@ volatile uint8_t 	BattLifeLow_Flag = 0;	//當前電池可用時間低於LOG持續時間
 volatile float   Batt_Voltage = 0;
 volatile uint16_t 	BattLifeM=0;
 volatile uint16_t 	duration_min=0;//持續LOG的時間,以分為單位
+
+void internal_data_flash(uint8_t *internal_data_ram, uint32_t buffer_size,uint8_t item_index, uint32_t *data);
 
 struct ble_context ble_ctx = {
 	.product = {
@@ -482,12 +487,18 @@ static void ble_handle_sn(enum ble_sn_status st, struct product_info *info)
 		memcpy(info->p_code, ble_ctx.product.p_code, 2);
 	}
 }
-
+__IO uint32_t test= 0x12345678;
 int32_t main(void)
 {
 	Device_Init();
 	while (power_key.key_hold_cnt < 9)
 		continue;
+
+	internal_data_flash((uint8_t *)&internal_data_flash_ram,sizeof(internal_data_flash_ram),0,(uint32_t *)&test);
+	__NOP();
+	test = 0xaabbccdd;
+	internal_data_flash((uint8_t *)&internal_data_flash_ram,sizeof(internal_data_flash_ram),1,(uint32_t *)&test);
+	__NOP();
 
 	VB_EN = 1;
 	ble_init(&ble_ctx);
@@ -508,17 +519,19 @@ int32_t main(void)
 	while (1) {
 		ble_process();
 		if (!exit_lpm_meas && !StopDataLog_Flag) {
-			
+
 			// mensures function
 			temp_ntc();
 			temp_K();
 			Battery();
 		} else {
-			Battery();		
+			Battery();
 		}
 
 		Log_Data();
 		BEEP_PWM();
+		uart_function();
+
 		ad_read = 0;
 		while (!exit_lpm_meas && !StopDataLog_Flag) {
 			CLK->PWRCTL |= (CLK_PWRCTL_PD_EN_Msk);
@@ -565,6 +578,7 @@ void Device_Init(void)
 		      CLK_APBCLK_TMR3_EN + CLK_APBCLK_RTC_EN +
 		      CLK_APBCLK_WDT_EN + CLK_APBCLK_UART0_EN +
 		      CLK_APBCLK_UART1_EN + CLK_APBCLK_SPI1_EN + CLK_APBCLK_PWM0_CH01_EN;
+
 	CLK->AHBCLK  |= CLK_AHBCLK_DMA_EN_Msk;
 	CLK->CLKDIV0 |= CLK_HCLK_CLK_DIVIDER(6) + CLK_ADC_CLK_DIVIDER(4);
 	CLK->CLKDIV1 |= CLK_TMR0_CLK_DIVIDER(1);
@@ -615,7 +629,7 @@ void Device_Init(void)
 	PA->PUEN = 0x00000008;
 
 	PA->DBEN = 0x00000000;				// Power Key PULL UP
-	
+
 	TSL = 1;
 	FCS = 1;
 
@@ -783,7 +797,7 @@ void Device_Init(void)
 	ADC->CR |= ADC_CR_PTEN_Msk;
 
 	PDMA_Init();
-	
+
 	/* Baud rate: 19200, 8, N, 1 */
 	UART0->BAUD = (UART_BAUD_MODE0 | UART_BAUD_MODE0_DIVIDER(12000000,
 			19200));
@@ -806,15 +820,15 @@ void Device_Init(void)
 
 	PWM_ConfigOutputChannel(PWM0, 0, BEEP_HZ, BEEP_DUTY);
 	PWM_Start(PWM0, PWM_CH_0_MASK);
-	NVIC_EnableIRQ(PWM0_IRQn);	
-	
+	NVIC_EnableIRQ(PWM0_IRQn);
+
 	LED_B1_EN = 1;
 	LED_R1_EN = 1;
 	LED_G1_EN = 1;
-	
+
 	LED_B2_EN = 1;
 	LED_R2_EN = 1;
-	LED_G2_EN = 1;	
+	LED_G2_EN = 1;
 }
 
 void ClearFlag(void)
@@ -1367,17 +1381,17 @@ void PDMA_IRQHandler(void)
 //		adc_dma = status;
 //		PDMA_CLR_CH_INT_FLAG(1, PDMA_ISR_TD_IS_Msk);
 //	}
-//	
+//
 //	ble_pdma_handler(status);
-	
+
 
 	adc_dma = PDMA_GET_INT_STATUS();
 	if (adc_dma == 2) {
 		PDMA_CLR_CH_INT_FLAG(1, PDMA_ISR_TD_IS_Msk);
-	}	
+	}
 
-	ble_pdma_handler(adc_dma);	
-	
+	ble_pdma_handler(adc_dma);
+
 }
 
 void RTC_IRQHandler(void)
@@ -1566,7 +1580,7 @@ void TMR2_IRQHandler(void)    // 1 int
 
 				LED_B1_EN = 0;
 				LED_G1_EN = 1;
-				LED_R1_EN = 0;				
+				LED_R1_EN = 0;
 			} else
 				LED_R1_EN = 1;
 			if (apo_select)
@@ -1685,7 +1699,7 @@ void TMR3_IRQHandler(void)
 			led_count1 = 0;
 			if (batt_led_flag == 1)
 				LED_R1_EN = 0;
-			
+
 			LED_G1_EN = 0;
 		}
 		break;
@@ -1747,26 +1761,31 @@ void TMR3_IRQHandler(void)
 	}
 }
 
-void UART0_IRQHandler(void)//UART1_IRQHandler
+void UART0_IRQHandler(void)// UART0 for CHY Cal
 {
-
 	if (UART0->ISR & (UART_ISR_RTO_IS_Msk | UART_ISR_RDA_IS_Msk)) {
 		while ((UART0->FSR & UART_FSR_RX_EMPTY_F_Msk) == 0)
 			rxd_data[rxd_cont] = UART0->RBR;
-		//rxd_cont++;
-		//if((rxd_data[rxd_cont]==0x0a && rxd_data[rxd_cont-1]==0x0d)&& rxd_cont>=rxd_data[1]-1)
-		if (rxd_data[rxd_cont - 1] == 'E')  {
-			//uart_rxd_flag=1;
-			rxd_cont = 0;
-		}  else {
-			rxd_cont++;
-		}
 
-		if (rxd_cont >= 6) {
-			rxd_cont = 0;
-		}		
+			if (rxd_data[0] == '#') {
+
+				if (rxd_cont >= 1) {
+
+					if (rxd_cont >= (UART0_CMD_MAX- 1)) {
+						uart0_rxd_flag = 1;
+						rxd_cont = 0;
+					} else {
+						rxd_cont++;
+					}
+				} else {
+					rxd_cont++;
+				}
+			} else {
+				rxd_cont = 0;
+			}
+			if (rxd_cont >= UART0_CMD_MAX)
+				rxd_cont = 0;
 	}
-
 }
 
 void UART1_IRQHandler(void)
@@ -2113,8 +2132,8 @@ void Battery(void)
 //		batt_vol = adc_read(1, 1, ADC_CH_2_MASK) / 32;
 //	else
 //		batt_vol = adc_read(1, 1, ADC_CH_1_MASK) / 32;
-	
-	batt_vol = adc_read(1, 1, ADC_CH_1_MASK) / 32;	
+
+	batt_vol = adc_read(1, 1, ADC_CH_1_MASK) / 32;
 
 	Batt_Voltage = (((float)batt_vol * Batt_Magnification) * 10 + 0.5) /
 		       1000.0; //battery percentage use
@@ -2210,6 +2229,83 @@ void Batt_Life(void)//battery percentage use
 		BattLifeLow_Flag = 0;
 	else
 		BattLifeLow_Flag = 1;
+
+}
+
+__IO uint32_t u32_view = 0;
+
+void internal_data_flash(uint8_t *internal_data_ram, uint32_t buffer_size,uint8_t item_index, uint32_t *data)
+{
+	uint32_t *u32_ptr = NULL;
+	uint8_t i = 0;
+
+	SYS_UnlockReg();
+
+	/* Enable FMC ISP function */
+	FMC_Open();
+
+	/* 讀取FMC 512 Bytes 內容 */
+	u32_ptr = (uint32_t *)internal_data_ram;
+
+	for (i =0 ;i < 128;i++) {
+
+		*(u32_ptr + i) = FMC_Read(MCU_DATA_FLASH_ADDR + (i * 4));
+	}
+
+	u32_view = buffer_size;
+	// Erase page
+	FMC_Erase(MCU_DATA_FLASH_ADDR);
+
+//	u32_ptr = (uint32_t *)internal_data_ram;
+//
+//	for (i =0 ;i < 128;i++) {
+
+//		*u32_ptr  = FMC_Read(MCU_DATA_FLASH_ADDR + (i * 4));
+//		  u32_ptr++;
+//
+//		 __NOP();
+//		__NOP();
+//	}
+
+	/* 將資料填入對應位置 */
+	memcpy(&internal_data_ram[item_index * 4],(uint8_t *)data, 4);
+
+	CLK_SysTickDelay(10000);
+
+	for (i = 0;i < buffer_size / 4; i++ )
+	{
+		 u32_view = ((uint32_t *)internal_data_ram)[i];
+		FMC_Write(MCU_DATA_FLASH_ADDR +(i * 4),u32_view);
+
+		__NOP();
+		__NOP();
+	}
+
+	CLK_SysTickDelay(10000);
+
+	//memset((void*)internal_data_ram,0,sizeof(internal_data_ram));
+
+	memset((void*)internal_data_ram,0,buffer_size);
+
+	__NOP();
+	__NOP();
+
+	//u32_ptr = (uint32_t *)&internal_data_ram;
+	u32_ptr = (uint32_t *)internal_data_ram;
+	for (i =0 ;i < 128;i++) {
+
+		*u32_ptr  = FMC_Read(MCU_DATA_FLASH_ADDR + (i * 4));
+		  u32_ptr++;
+
+		 __NOP();
+		__NOP();
+	}
+
+	/* Disable FMC ISP function */
+	FMC_Close();
+
+	/* Lock protected registers */
+	SYS_LockReg();
 
 }
 
